@@ -1,0 +1,185 @@
+{
+  "metadata": {
+    "name": "LinkedIn Daily Auto-Poster",
+    "platform": "make.com",
+    "timezone": "Asia/Dubai",
+    "scheduling": {
+      "mode": "regular_intervals",
+      "optionA_daily": {
+        "every": 1,
+        "unit": "day",
+        "start_time": "09:00"
+      },
+      "optionB_weekdays_only": {
+        "advanced": true,
+        "days": ["MO", "TU", "WE", "TH", "FR"],
+        "time": "09:00"
+      }
+    }
+  },
+  "modules": [
+    {
+      "id": 1,
+      "name": "Basic Trigger - Scheduled",
+      "type": "trigger.basic",
+      "parameters": {
+        "schedule_ref": "metadata.scheduling"
+      }
+    },
+    {
+      "id": 2,
+      "name": "Google Sheets - Search Rows (Get Preferences)",
+      "type": "google-sheets.searchRows",
+      "connection": {
+        "name": "Google",
+        "auth": "oauth2"
+      },
+      "parameters": {
+        "spreadsheet_id": "{{SPREADSHEET_ID}}",
+        "sheet_name": "Topic Preferences",
+        "table_contains_headers": true,
+        "header_row": 1,
+        "filter": null,
+        "limit": 10
+      },
+      "output_mapping": {
+        "Industry": "{{2.B2}}",
+        "RoleTitle": "{{2.B3}}",
+        "TargetAudience": "{{2.B4}}",
+        "ContentStyle": "{{2.B5}}",
+        "ExpertiseAreas": "{{2.B6}}",
+        "Tone": "{{2.B7}}",
+        "TopicsToAvoid": "{{2.B8}}",
+        "Hashtags": "{{2.B9}}"
+      }
+    },
+    {
+      "id": 3,
+      "name": "OpenAI - Generate Topic",
+      "type": "openai.chatCompletions.create",
+      "connection": {
+        "name": "OpenAI",
+        "auth": "api_key"
+      },
+      "parameters": {
+        "model": "gpt-3.5-turbo",
+        "temperature": 0.9,
+        "max_tokens": 100,
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a LinkedIn content strategist who generates fresh, engaging topic ideas."
+          },
+          {
+            "role": "user",
+            "content": "Generate ONE unique LinkedIn post topic based on these preferences:\n\nIndustry: {{2.B2}}\nRole: {{2.B3}}\nTarget Audience: {{2.B4}}\nContent Style: {{2.B5}}\nExpertise Areas: {{2.B6}}\nTone: {{2.B7}}\nTopics to AVOID: {{2.B8}}\n\nRequirements:\n- Make it specific and actionable (not generic)\n- 10-15 words maximum\n- Should spark conversation\n- Must be relevant to the expertise areas\n- Avoid clichés\n\nGenerate ONE unique topic now. Return ONLY the topic text, nothing else."
+          }
+        ]
+      },
+      "output_mapping": {
+        "topic_text": "{{3.choices[1].message.content}}"
+      }
+    },
+    {
+      "id": 4,
+      "name": "Google Sheets - Add a Row",
+      "type": "google-sheets.addRow",
+      "connection": {
+        "name": "Google",
+        "auth": "oauth2"
+      },
+      "parameters": {
+        "spreadsheet_id": "{{SPREADSHEET_ID}}",
+        "sheet_name": "LinkedIn Posts",
+        "values": {
+          "A_DateGenerated": "{{now}}",
+          "B_Topic": "{{3.choices[1].message.content}}",
+          "C_AIPostContent": "",
+          "D_PostedDate": "",
+          "E_Status": "Pending"
+        }
+      },
+      "output_mapping": {
+        "row_number": "{{4.__ROW_NUMBER__}}"
+      }
+    },
+    {
+      "id": 5,
+      "name": "OpenAI - Generate LinkedIn Post",
+      "type": "openai.chatCompletions.create",
+      "connection": {
+        "name": "OpenAI",
+        "auth": "api_key"
+      },
+      "parameters": {
+        "model": "gpt-4o",
+        "temperature": 0.7,
+        "max_tokens": 600,
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a professional LinkedIn ghostwriter creating authentic, engaging posts that drive meaningful conversations and showcase thought leadership."
+          },
+          {
+            "role": "user",
+            "content": "Write a compelling LinkedIn post about: {{3.choices[1].message.content}}\n\nAuthor context:\n- Role/Title: {{2.B3}}\n- Industry: {{2.B2}}\n- Target Audience: {{2.B4}}\n- Preferred Tone: {{2.B7}}\n- Hashtags to use: {{2.B9}}\n\nPost requirements:\n- Length: 150-250 words\n- Start with a strong hook (question, bold statement, or surprising fact)\n- Use short paragraphs (2-3 lines maximum)\n- Include a specific example, case study, or personal insight\n- Write in first person\n- Make it conversational and authentic (avoid corporate jargon)\n- Use line breaks strategically for readability\n- End with an engaging question or call-to-action\n- Include 3-5 relevant hashtags at the end\n- Keep emojis minimal (0-2 maximum)\n\nIMPORTANT: Make it sound human, not AI-generated. Avoid:\n- Starting with \"In today's world...\"\n- Overusing buzzwords\n- Being overly promotional\n- Generic advice\n\nWrite the post now:"
+          }
+        ]
+      },
+      "output_mapping": {
+        "post_text": "{{5.choices[1].message.content}}"
+      }
+    },
+    {
+      "id": 6,
+      "name": "LinkedIn - Create a User Text Post",
+      "type": "linkedin.createUserTextPost",
+      "connection": {
+        "name": "LinkedIn",
+        "auth": "oauth2"
+      },
+      "parameters": {
+        "text": "{{5.choices[1].message.content}}",
+        "visibility": "PUBLIC"
+      },
+      "output_mapping": {
+        "linkedin_post_id": "{{6.id}}"
+      }
+    },
+    {
+      "id": 7,
+      "name": "Google Sheets - Update a Row",
+      "type": "google-sheets.updateRow",
+      "connection": {
+        "name": "Google",
+        "auth": "oauth2"
+      },
+      "parameters": {
+        "spreadsheet_id": "{{SPREADSHEET_ID}}",
+        "sheet_name": "LinkedIn Posts",
+        "row_number": "{{4.__ROW_NUMBER__}}",
+        "values": {
+          "C_AIPostContent": "{{5.choices[1].message.content}}",
+          "D_PostedDate": "{{now}}",
+          "E_Status": "Posted"
+        }
+      }
+    }
+  ],
+  "links": [
+    { "from": 1, "to": 2 },
+    { "from": 2, "to": 3 },
+    { "from": 3, "to": 4 },
+    { "from": 4, "to": 5 },
+    { "from": 5, "to": 6 },
+    { "from": 6, "to": 7 }
+  ],
+  "placeholders_to_replace": {
+    "SPREADSHEET_ID": "Your Google Sheet file ID",
+    "Connections": {
+      "Google": "Your Make.com Google connection",
+      "OpenAI": "Your Make.com OpenAI connection",
+      "LinkedIn": "Your Make.com LinkedIn connection"
+    }
+  }
+}
